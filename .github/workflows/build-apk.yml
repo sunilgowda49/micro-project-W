@@ -43,6 +43,12 @@ jobs:
         working-directory: flutter_app
         run: flutter pub get
 
+      - name: Cache Android debug keystore for stable SHA-1
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v1
+
       - name: Analyze Dart code
         working-directory: flutter_app
         run: flutter analyze --no-fatal-infos
@@ -50,6 +56,22 @@ jobs:
       - name: Build release APK
         working-directory: flutter_app
         run: flutter build apk --release
+
+      - name: Print APK signing SHA-1 fingerprint
+        run: |
+          echo "### APK Signing Certificate (register this SHA-1 in Google Cloud Console)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          {
+            if [ -f "$HOME/.android/debug.keystore" ]; then
+              keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android 2>/dev/null | grep -E "SHA1:|SHA256:" || true
+            fi
+            APK="flutter_app/build/app/outputs/flutter-apk/app-release.apk"
+            APKSIGNER="$(ls -1d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [ -n "$APKSIGNER" ]; then
+              "$APKSIGNER" verify --print-certs "$APK" || true
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Release APK
         uses: actions/upload-artifact@v4

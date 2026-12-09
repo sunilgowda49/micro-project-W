@@ -11,6 +11,15 @@ const String apiBaseUrl = String.fromEnvironment(
 const String gmailReadOnlyScope =
     'https://www.googleapis.com/auth/gmail.readonly';
 
+/// Web Application OAuth Client ID (required on Android by `google_sign_in` v7+
+/// as `serverClientId`). Pass `--dart-define=GOOGLE_SERVER_CLIENT_ID=...` at
+/// build time to override without editing source code.
+const String googleServerClientId = String.fromEnvironment(
+  'GOOGLE_SERVER_CLIENT_ID',
+  defaultValue:
+      '284433541941-2779m4oga22uaoo2qclft7mm14ukuvu2.apps.googleusercontent.com',
+);
+
 String normalizeBaseUrl(String raw) {
   final trimmed = raw.trim();
   if (trimmed.isEmpty) {

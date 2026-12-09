@@ -5,6 +5,14 @@ class AuthCancelledException implements Exception {
   const AuthCancelledException();
 }
 
+class AuthConfigurationException implements Exception {
+  const AuthConfigurationException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 class AuthService {
   AuthService._();
 
@@ -13,15 +21,21 @@ class AuthService {
 
   Future<void> _ensureInitialized() async {
     if (_initialized) return;
-    await GoogleSignIn.instance.initialize();
+    final serverClientId = googleServerClientId.trim();
+    if (serverClientId.isEmpty) {
+      throw const AuthConfigurationException(
+        'Missing Web OAuth Client ID (GOOGLE_SERVER_CLIENT_ID).',
+      );
+    }
+    await GoogleSignIn.instance.initialize(serverClientId: serverClientId);
     _initialized = true;
   }
 
   Future<String> connectGmailReadOnly() async {
-    await _ensureInitialized();
     const scopes = <String>[gmailReadOnlyScope];
 
     try {
+      await _ensureInitialized();
       final GoogleSignInAccount user = await GoogleSignIn.instance.authenticate(
         scopeHint: scopes,
       );
@@ -35,9 +49,16 @@ class AuthService {
       if (exc.code == GoogleSignInExceptionCode.canceled) {
         throw const AuthCancelledException();
       }
-      throw Exception(
-        exc.description ?? 'Google sign-in failed (${exc.code.name}).',
-      );
+      final detail = exc.description?.trim();
+      final base = (detail != null && detail.isNotEmpty)
+          ? detail
+          : 'Google sign-in failed (${exc.code.name}).';
+      if (exc.code == GoogleSignInExceptionCode.clientConfigurationError) {
+        throw AuthConfigurationException(
+          '$base\nRegister Android package com.agentic.inboxorganizer + APK SHA-1 in Google Cloud Console.',
+        );
+      }
+      throw AuthConfigurationException(base);
     }
   }
 
