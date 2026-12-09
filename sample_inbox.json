@@ -1,0 +1,42 @@
+[
+  {
+    "id": "demo-001",
+    "sender": "Prof. Ananya Sharma <a.sharma@cs.university.edu>",
+    "subject": "URGENT: Capstone Project Proposal & Architecture Diagram Due Tomorrow",
+    "date": "Today, 09:15 AM",
+    "snippet": "Please submit your 3-page project proposal PDF and system architecture diagram on Canvas by tomorrow at 11:59 PM.",
+    "body": "Hi everyone,\n\nThis is a final reminder that your Capstone Final Project Proposal (3-page PDF) along with the system architecture diagram must be uploaded to Canvas by tomorrow at 11:59 PM.\n\nLate submissions will incur a 15% penalty per day. Please verify your team member names are listed on the cover page.\n\nBest regards,\nProf. Ananya Sharma"
+  },
+  {
+    "id": "demo-002",
+    "sender": "Rohan Mehta (Team Lead) <rohan.mehta@devsquad.io>",
+    "subject": "Action Required: Fix OAuth Token Refresh Bug Before Friday Demo",
+    "date": "Today, 08:40 AM",
+    "snippet": "Can you patch the expired OAuth token refresh edge case and open a PR by Friday at 5:00 PM?",
+    "body": "Hey,\n\nOur live mentor demo is coming up soon. Please fix the expired OAuth token refresh bug in the authentication module and open a pull request by Friday at 5:00 PM so we can run integration tests beforehand.\n\nThanks!\nRohan"
+  },
+  {
+    "id": "demo-003",
+    "sender": "Campus Career Services <careers@university.edu>",
+    "subject": "Spring Internship Fair: Upload Updated Resume & Complete Readiness Survey",
+    "date": "Yesterday, 04:20 PM",
+    "snippet": "All participating final-year students should upload an updated resume PDF and complete the short readiness form within 10 days.",
+    "body": "Dear Student,\n\nRegistration for the Spring Internship Fair is now open. To be included in the early candidate directory, please complete the 5-minute readiness survey and upload your updated resume PDF to the Career Portal within 10 days.\n\nWarm regards,\nCareer Services Office"
+  },
+  {
+    "id": "demo-004",
+    "sender": "CloudHost Deals <offers@cloudhost-promo.example>",
+    "subject": "FLASH SALE: 70% OFF GPU Compute Clusters — Ends Tonight!",
+    "date": "Today, 07:05 AM",
+    "snippet": "Claim 70% off annual cloud GPU credits with promo code PILOT70 before midnight!",
+    "body": "LIMITED TIME OFFER!\n\nSupercharge your AI workflows with 70% OFF dedicated GPU clusters for 12 months. Use promo code PILOT70 at checkout before midnight tonight.\n\nDon't miss out! Unsubscribe from promotional emails anytime."
+  },
+  {
+    "id": "demo-005",
+    "sender": "University IT Status <it-announcements@university.edu>",
+    "subject": "FYI: Scheduled Campus Wi-Fi Maintenance Completed Successfully",
+    "date": "Yesterday, 10:15 PM",
+    "snippet": "No action needed. Last night's Wi-Fi firmware upgrade in the Engineering Block finished ahead of schedule.",
+    "body": "Hello,\n\nThis is an informational update confirming that the scheduled campus Wi-Fi firmware maintenance in the Engineering Block completed ahead of schedule last night.\n\nAll campus networks are operating normally and no action is required from students or faculty.\n\nThank you,\nUniversity IT Support"
+  }
+]
