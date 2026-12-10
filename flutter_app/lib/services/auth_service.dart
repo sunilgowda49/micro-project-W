@@ -1,71 +1,64 @@
-import 'package:google_sign_in/google_sign_in.dart';
+import 'package:app_links/app_links.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../config.dart';
 
-class AuthCancelledException implements Exception {
-  const AuthCancelledException();
-}
+class AuthResult {
+  const AuthResult({this.accessToken, this.error});
 
-class AuthConfigurationException implements Exception {
-  const AuthConfigurationException(this.message);
-  final String message;
-
-  @override
-  String toString() => message;
+  final String? accessToken;
+  final String? error;
 }
 
 class AuthService {
   AuthService._();
 
   static final AuthService instance = AuthService._();
-  bool _initialized = false;
+  final AppLinks _appLinks = AppLinks();
 
-  Future<void> _ensureInitialized() async {
-    if (_initialized) return;
-    final serverClientId = googleServerClientId.trim();
-    if (serverClientId.isEmpty) {
-      throw const AuthConfigurationException(
-        'Missing Web OAuth Client ID (GOOGLE_SERVER_CLIENT_ID).',
-      );
-    }
-    await GoogleSignIn.instance.initialize(serverClientId: serverClientId);
-    _initialized = true;
+  Uri buildLoginUri(String apiUrl) {
+    final base = normalizeBaseUrl(apiUrl);
+    return Uri.parse('$base/auth/login');
   }
 
-  Future<String> connectGmailReadOnly() async {
-    const scopes = <String>[gmailReadOnlyScope];
-
-    try {
-      await _ensureInitialized();
-      final GoogleSignInAccount user = await GoogleSignIn.instance.authenticate(
-        scopeHint: scopes,
-      );
-      final GoogleSignInClientAuthorization? existing = await user
-          .authorizationClient
-          .authorizationForScopes(scopes);
-      final GoogleSignInClientAuthorization auth =
-          existing ?? await user.authorizationClient.authorizeScopes(scopes);
-      return auth.accessToken;
-    } on GoogleSignInException catch (exc) {
-      if (exc.code == GoogleSignInExceptionCode.canceled) {
-        throw const AuthCancelledException();
-      }
-      final detail = exc.description?.trim();
-      final base = (detail != null && detail.isNotEmpty)
-          ? detail
-          : 'Google sign-in failed (${exc.code.name}).';
-      if (exc.code == GoogleSignInExceptionCode.clientConfigurationError) {
-        throw AuthConfigurationException(
-          '$base\nRegister Android package com.agentic.inboxorganizer + APK SHA-1 in Google Cloud Console.',
-        );
-      }
-      throw AuthConfigurationException(base);
+  Future<void> launchBackendOAuth(String apiUrl) async {
+    final loginUri = buildLoginUri(apiUrl);
+    final launched = await launchUrl(
+      loginUri,
+      mode: LaunchMode.externalApplication,
+    );
+    if (!launched) {
+      throw Exception('Failed to open external browser for $loginUri');
     }
   }
 
-  Future<void> disconnect() async {
-    try {
-      await _ensureInitialized();
-      await GoogleSignIn.instance.disconnect();
-    } catch (_) {}
+  Future<Uri?> getInitialAuthLink() async {
+    return _appLinks.getInitialLink();
+  }
+
+  Stream<Uri> get uriLinkStream => _appLinks.uriLinkStream;
+
+  AuthResult? parseAuthDeepLink(Uri uri) {
+    if (uri.scheme != authDeepLinkScheme || uri.host != authDeepLinkHost) {
+      return null;
+    }
+
+    final error = uri.queryParameters['error']?.trim();
+    if (error != null && error.isNotEmpty) {
+      final desc = uri.queryParameters['error_description']?.trim();
+      final fullError = (desc != null && desc.isNotEmpty)
+          ? '$error: $desc'
+          : error;
+      return AuthResult(error: fullError);
+    }
+
+    final accessToken = uri.queryParameters['access_token']?.trim();
+    if (accessToken != null && accessToken.isNotEmpty) {
+      return AuthResult(accessToken: accessToken);
+    }
+
+    return AuthResult(
+      error:
+          'OAuth redirect did not contain an access_token or error. Received URI: $uri',
+    );
   }
 }

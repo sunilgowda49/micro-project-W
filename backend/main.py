@@ -5,14 +5,42 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 import os
 from typing import Any, Literal
+import urllib.parse
 
+from dotenv import load_dotenv
 from fastapi import Body, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+import httpx
 from pydantic import BaseModel, Field
 
 import agent
 import database
 import oauth_helper
+
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+DEFAULT_OAUTH_REDIRECT_URI = "https://agentic-inbox-backend.onrender.com/auth/callback"
+DEEP_LINK_AUTH_URL = "agenticinbox://auth"
+
+
+def _get_google_oauth_config() -> tuple[str, str, str]:
+    """Load Web OAuth credentials and redirect URI from environment / backend/.env."""
+    env_path = agent.BASE_DIR / ".env"
+    if env_path.is_file():
+        load_dotenv(dotenv_path=env_path, override=False)
+    client_id = os.getenv("GOOGLE_WEB_CLIENT_ID", "").strip()
+    client_secret = os.getenv("GOOGLE_WEB_CLIENT_SECRET", "").strip()
+    redirect_uri = os.getenv("GOOGLE_REDIRECT_URI", DEFAULT_OAUTH_REDIRECT_URI).strip()
+    if not redirect_uri:
+        redirect_uri = DEFAULT_OAUTH_REDIRECT_URI
+    return client_id, client_secret, redirect_uri
+
+
+def _deep_link_redirect(**params: str) -> RedirectResponse:
+    query = urllib.parse.urlencode(params)
+    return RedirectResponse(url=f"{DEEP_LINK_AUTH_URL}?{query}", status_code=302)
 
 
 class TriageRequest(BaseModel):
@@ -68,9 +96,11 @@ def root_status() -> dict[str, Any]:
 @app.get("/health")
 def health_check() -> dict[str, Any]:
     """Basic health and configuration readiness endpoint."""
+    client_id, client_secret, _ = _get_google_oauth_config()
     return {
         "status": "ok",
         "gemini_configured": bool(agent.get_gemini_api_key()),
+        "oauth_configured": bool(client_id and client_secret),
         "primary_model": agent.MODEL_NAME,
     }
 
@@ -196,6 +226,105 @@ def cancel_google_oauth() -> dict[str, str]:
 def clear_google_oauth() -> dict[str, str]:
     """Clear cached backend Gmail token so another account can sign in."""
     return oauth_helper.clear_cached_oauth_token()
+
+
+@app.get("/auth/login")
+def google_oauth_login() -> RedirectResponse:
+    """Redirect the mobile browser to Google OAuth 2.0 consent screen."""
+    client_id, client_secret, redirect_uri = _get_google_oauth_config()
+    if not client_id or not client_secret:
+        return _deep_link_redirect(
+            error=(
+                "Backend OAuth is not configured: set GOOGLE_WEB_CLIENT_ID and "
+                "GOOGLE_WEB_CLIENT_SECRET environment variables on the server."
+            )
+        )
+
+    params = {
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": GMAIL_READONLY_SCOPE,
+        "access_type": "offline",
+        "prompt": "select_account consent",
+        "include_granted_scopes": "true",
+    }
+    auth_url = f"{GOOGLE_AUTH_URL}?{urllib.parse.urlencode(params)}"
+    return RedirectResponse(url=auth_url, status_code=302)
+
+
+@app.get("/auth/callback")
+def google_oauth_callback(
+    code: str | None = None,
+    error: str | None = None,
+    error_description: str | None = None,
+) -> RedirectResponse:
+    """Exchange Google authorization code for access_token and deep-link back to Flutter app."""
+    if error:
+        message = f"{error}: {error_description}" if error_description else error
+        return _deep_link_redirect(error=message)
+
+    if not code or not code.strip():
+        return _deep_link_redirect(
+            error="Google OAuth callback did not return an authorization code."
+        )
+
+    client_id, client_secret, redirect_uri = _get_google_oauth_config()
+    if not client_id or not client_secret:
+        return _deep_link_redirect(
+            error=(
+                "Backend OAuth is not configured: set GOOGLE_WEB_CLIENT_ID and "
+                "GOOGLE_WEB_CLIENT_SECRET environment variables on the server."
+            )
+        )
+
+    try:
+        resp = httpx.post(
+            GOOGLE_TOKEN_URL,
+            data={
+                "code": code.strip(),
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            },
+            timeout=20.0,
+        )
+    except Exception as exc:
+        return _deep_link_redirect(error=f"Token exchange request failed: {exc}")
+
+    try:
+        token_data = resp.json()
+    except Exception:
+        return _deep_link_redirect(
+            error=f"Google token endpoint returned HTTP {resp.status_code}: {resp.text[:300]}"
+        )
+
+    access_token = token_data.get("access_token") if isinstance(token_data, dict) else None
+    if resp.status_code != 200 or not access_token:
+        err_code = (
+            token_data.get("error")
+            if isinstance(token_data, dict) and token_data.get("error")
+            else f"HTTP {resp.status_code}"
+        )
+        err_desc = (
+            token_data.get("error_description")
+            if isinstance(token_data, dict) and token_data.get("error_description")
+            else resp.text[:300]
+        )
+        message = f"{err_code}: {err_desc}" if err_desc else str(err_code)
+        return _deep_link_redirect(error=message)
+
+    granted_scope = str(token_data.get("scope", ""))
+    if granted_scope and GMAIL_READONLY_SCOPE not in granted_scope.split():
+        return _deep_link_redirect(
+            error=(
+                f"Gmail read-only permission ({GMAIL_READONLY_SCOPE}) was not granted. "
+                f"Granted scopes: {granted_scope}"
+            )
+        )
+
+    return _deep_link_redirect(access_token=str(access_token))
 
 
 if __name__ == "__main__":

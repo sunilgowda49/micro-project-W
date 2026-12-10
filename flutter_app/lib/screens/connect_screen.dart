@@ -7,24 +7,31 @@ class ConnectScreen extends StatefulWidget {
     super.key,
     required this.apiUrl,
     required this.onChangeApiUrl,
-    required this.onConnectGmailToken,
     required this.onStartDemoMode,
+    this.authError,
+    this.onClearAuthError,
+    this.onAuthError,
   });
 
   final String apiUrl;
   final ValueChanged<String> onChangeApiUrl;
-  final ValueChanged<String> onConnectGmailToken;
   final VoidCallback onStartDemoMode;
+  final String? authError;
+  final VoidCallback? onClearAuthError;
+  final ValueChanged<String>? onAuthError;
 
   @override
   State<ConnectScreen> createState() => _ConnectScreenState();
 }
 
 class _ConnectScreenState extends State<ConnectScreen> {
-  bool _connecting = false;
+  bool _launching = false;
+  bool _waitingForBrowser = false;
   bool _showServerSettings = false;
-  String? _authError;
+  String? _localError;
   late final TextEditingController _urlController;
+
+  String? get _displayedError => widget.authError ?? _localError;
 
   @override
   void initState() {
@@ -39,6 +46,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _urlController.text != widget.apiUrl) {
       _urlController.text = widget.apiUrl;
     }
+    if (widget.authError != null && widget.authError != oldWidget.authError) {
+      _waitingForBrowser = false;
+      _localError = null;
+    }
   }
 
   @override
@@ -48,30 +59,33 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _handleConnectGmail() async {
+    widget.onClearAuthError?.call();
     setState(() {
-      _connecting = true;
-      _authError = null;
+      _launching = true;
+      _waitingForBrowser = false;
+      _localError = null;
     });
 
     try {
-      final token = await AuthService.instance.connectGmailReadOnly();
-      if (!mounted) return;
-      widget.onConnectGmailToken(token);
-    } on AuthCancelledException {
+      await AuthService.instance.launchBackendOAuth(widget.apiUrl);
       if (!mounted) return;
       setState(() {
-        _authError = 'Google sign-in was cancelled.';
+        _waitingForBrowser = true;
       });
     } catch (err) {
       if (!mounted) return;
-      setState(() {
-        _authError =
-            'Gmail OAuth error: $err\n\nMake sure your Android OAuth Client ID (package com.agentic.inboxorganizer + SHA-1) is registered in Google Cloud Console, or tap "Try Demo Mode".';
-      });
+      final message = err.toString();
+      if (widget.onAuthError != null) {
+        widget.onAuthError!(message);
+      } else {
+        setState(() {
+          _localError = message;
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
-          _connecting = false;
+          _launching = false;
         });
       }
     }
@@ -83,6 +97,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     widget.onChangeApiUrl(normalized);
     setState(() {
       _showServerSettings = false;
+      _waitingForBrowser = false;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Backend URL updated to $normalized')),
@@ -92,6 +107,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final errorText = _displayedError;
 
     return Center(
       child: SingleChildScrollView(
@@ -184,14 +200,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   ),
                   const SizedBox(height: 22),
                   FilledButton.icon(
-                    onPressed: _connecting ? null : _handleConnectGmail,
+                    onPressed: _launching ? null : _handleConnectGmail,
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    icon: _connecting
+                    icon: _launching
                         ? const SizedBox(
                             width: 18,
                             height: 18,
@@ -202,7 +218,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                           )
                         : const Icon(Icons.login_rounded),
                     label: Text(
-                      _connecting ? 'Signing in...' : 'Connect Gmail',
+                      _launching ? 'Opening browser...' : 'Connect Gmail',
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -211,7 +227,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   ),
                   const SizedBox(height: 10),
                   FilledButton.tonalIcon(
-                    onPressed: _connecting ? null : widget.onStartDemoMode,
+                    onPressed: _launching ? null : widget.onStartDemoMode,
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(
@@ -227,7 +243,26 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       ),
                     ),
                   ),
-                  if (_authError != null) ...[
+                  if (_waitingForBrowser && errorText == null) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEEF2FF),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFC7D2FE)),
+                      ),
+                      child: const Text(
+                        'Complete Google sign-in in your browser. Once approved, you will be redirected back here automatically.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFF3730A3),
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (errorText != null) ...[
                     const SizedBox(height: 14),
                     Container(
                       padding: const EdgeInsets.all(12),
@@ -236,8 +271,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: const Color(0xFFFECACA)),
                       ),
-                      child: Text(
-                        _authError!,
+                      child: SelectableText(
+                        errorText,
                         style: const TextStyle(
                           fontSize: 12.5,
                           color: Color(0xFF991B1B),
@@ -305,7 +340,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                             autocorrect: false,
                             decoration: InputDecoration(
                               isDense: true,
-                              hintText: 'https://your-app.onrender.com',
+                              hintText: 'https://agentic-inbox-backend.onrender.com',
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(10),
                               ),
